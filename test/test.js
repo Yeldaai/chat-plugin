@@ -72,6 +72,21 @@ describe('YeldaChat', () => {
 
   const yeldaChat = require('../dist/js/yeldaWebchatInjector.min')
 
+  /**
+   * Send a message to the page as a window would (jsdom's postMessage sets no source or origin)
+   * @param {String|Object} data
+   * @param {Object} sender
+   * @param {Window|null} sender.source - defaults to the chat iframe window
+   * @param {String} sender.origin - defaults to the chat iframe origin
+   */
+  const postToPage = (data, sender = {}) => {
+    const {
+      source = yeldaChat.webChatIframe.contentWindow,
+      origin = new URL(yeldaChat.webChatIframe.src).origin
+    } = sender
+    window.dispatchEvent(new window.MessageEvent('message', { data, source, origin }))
+  }
+
   // yeldaChat should be a object and yeldaChat.init should be a typeof function
   it('should return typeof object', (done) => {
     assert.typeOf(yeldaChat, 'object', 'we have an object')
@@ -854,7 +869,7 @@ describe('YeldaChat', () => {
 
         yeldaChat.unLoadChat()
         yeldaChat.setupChat(validMockData).then(() => {
-          yeldaChat.webChatIframe.contentWindow.parent.postMessage('addBubbleText', '*')
+          postToPage('addBubbleText')
           // Delay is added to give time for messageListener to updates the assistant bubble text
           setTimeout(() => {done()}, 100)
         })
@@ -895,10 +910,7 @@ describe('YeldaChat', () => {
       before((done) => {
         yeldaChat.unLoadChat()
         yeldaChat.setupChat(validMockData).then(() => {
-          yeldaChat.webChatIframe.contentWindow.parent.postMessage(
-            { event: 'addMinimalNotificationText', text: 'Minimal notification message' },
-            '*'
-          )
+          postToPage({ event: 'addMinimalNotificationText', text: 'Minimal notification message' })
           // Delay is added to give time for messageListener to updates the assistant bubble text
           setTimeout(() => {done()}, 100)
         })
@@ -930,10 +942,7 @@ describe('YeldaChat', () => {
       before((done) => {
         yeldaChat.unLoadChat()
         yeldaChat.setupChat(validMockData).then(() => {
-          yeldaChat.webChatIframe.contentWindow.parent.postMessage(
-            { event: 'addMinimalNotificationText', text: 'Minimal notification message' },
-            '*'
-          )
+          postToPage({ event: 'addMinimalNotificationText', text: 'Minimal notification message' })
 
           // Delay is added to give time for messageListener to updates the assistant bubble text
           setTimeout(() => {
@@ -966,6 +975,47 @@ describe('YeldaChat', () => {
       it('should webChatContainer not have y_active after closing the webchat', () => {
         expect(yeldaChat.webChatContainer).to.have.attribute('class', 'yelda_container')
       })
+    })
+
+    describe('yeldaChat.messageListener', () => {
+      const runPageFunction = { event: 'execJsFunc', data: 'pageFunction("called")' }
+      let calls = []
+
+      before(async () => {
+        yeldaChat.unLoadChat()
+        await yeldaChat.setupChat(validMockData)
+        window.pageFunction = value => calls.push(value)
+      })
+
+      beforeEach(() => {
+        calls = []
+      })
+
+      after(() => {
+        delete window.pageFunction
+      })
+
+      it('should run a page function asked by the chat iframe', () => {
+        postToPage(runPageFunction)
+        expect(calls).to.deep.equal(['called'])
+      })
+
+      it('should ignore a message from another window of the page', () => {
+        const otherFrame = document.createElement('iframe')
+        document.body.appendChild(otherFrame)
+
+        postToPage(runPageFunction, { source: otherFrame.contentWindow })
+        postToPage(runPageFunction, { source: null })
+
+        otherFrame.remove()
+        expect(calls).to.deep.equal([])
+      })
+
+      it('should ignore a message from the chat iframe window at another origin', () => {
+        postToPage(runPageFunction, { origin: 'https://attacker.example' })
+        expect(calls).to.deep.equal([])
+      })
+
     })
 
     describe('yeldaChat.updateSlot', () => {
