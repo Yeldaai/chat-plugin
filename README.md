@@ -116,7 +116,7 @@ The `yeldaChat` object exposes the following methods:
 - `setupChat(data)`: initialize the chat immediately without waiting for `window.onload`
 - `openChat()`: open the chat window
 - `closeChat()`: close the chat window
-- `sendMessageToChat(message)`: open the chat and send a user message to the iframe
+- `sendMessageToChat(message)`: open the chat and send a user message to the iframe. A message longer than 1000 characters is cut to its first 1000 characters, with a warning in the browser console
 - `updateSlot(slotObject)`: send a slot update to the iframe (posts the slot object, then an `updateSlot` event with that object as `data`)
 
 Example:
