@@ -1,10 +1,7 @@
 import '../css/yeldaWebchatInjector.css'
 import MobileDetect from 'mobile-detect'
-import 'lightgallery.js'
-import 'lg-fullscreen.js'
-import 'lg-zoom.js'
-import 'lg-video.js'
-import 'lg-share.js'
+import BiggerPicture from 'bigger-picture'
+import 'bigger-picture/css'
 
 import config from '../config'
 
@@ -509,50 +506,31 @@ class YeldaChat {
   }
 
   /**
-   * Format object with social media shareUrl
-   * @param {String} shareUrl url to share
-   * @return {Object} shareUrl properties { facebookShareUrl, twitterShareUrl, pinterestShareUrl }
+   * Gallery item of an image, with its real size: the gallery sizes and zooms an image from its width and height
+   * @param {String} url image url
+   * @return {Promise<Object>} gallery item { img, width, height }, without the size when the image cannot load
    */
-  getSharedUrlProperties(shareURL) {
-    return {
-      facebookShareUrl: shareURL,
-      twitterShareUrl: shareURL,
-      pinterestShareUrl: shareURL
-    }
+  getGalleryImageItem(url) {
+    return new Promise(resolve => {
+      const image = new Image()
+      image.onload = () => resolve({ img: url, width: image.naturalWidth, height: image.naturalHeight })
+      // The gallery shows its own error for an image that cannot load
+      image.onerror = () => resolve({ img: url })
+      image.src = url
+    })
   }
 
   /**
-   * Get Image related properties for lightGallery
-   * @param {String} mediaSource image url
-   * @return {Object} object of image needed properties {src, href, facebookShareUrl, twitterShareUrl, pinterestShareUrl }
+   * Gallery item of a video
+   * @param {Object} video
+   * @param {Array<String>} video.urls video urls, one source each
+   * @param {String | null} video.cover image shown before the video plays, optional
+   * @return {Object} gallery item { sources, thumb, attr }
    */
-  getImageProperties(mediaSource) {
+  getGalleryVideoItem(video) {
     return {
-      src: mediaSource,
-      href: mediaSource,
-      ...this.getSharedUrlProperties(mediaSource) // { facebookShareUrl, twitterShareUrl, pinterestShareUrl }
-    }
-  }
-
-  /**
-   * Get Video related properties for lightGallery
-   * @param {Object} mediaSource video properties
-   * @param {Array<String>} mediaSource.urls videos urls
-   * @param {String | null} mediaSource.cover image cover, optional
-   * @return {Object} object of video needed properties {html, href, facebookShareUrl, twitterShareUrl, pinterestShareUrl }
-   */
-  getVideoProperties(mediaSource) {
-    const videoSources = mediaSource.urls.reduce((acc, url) => {
-      return `${acc}<source src="${url}"></source>`
-    }, '')
-
-    return {
-      html: `<video class="lg-video-object lg-html5" controls="true" preload="none">${videoSources}</video>`,
-      href: mediaSource.urls[0],
-      ...(mediaSource.cover && {
-        poster: mediaSource.cover // optional video cover preview
-      }),
-      ...this.getSharedUrlProperties(mediaSource.urls[0]) // { facebookShareUrl, twitterShareUrl, pinterestShareUrl }
+      sources: video.urls.map(src => ({ src })),
+      ...(video.cover && { thumb: video.cover, attr: { poster: video.cover } })
     }
   }
 
@@ -660,52 +638,21 @@ class YeldaChat {
   }
 
   /**
-   * Create DynamicElements & Opens Light Gallery from the received mediaSources
+   * Opens the media gallery on the media sources received from the webchat
    * @param {Object} data - iframe data sent from webchat window
-   * @param {Array<String | Object>} data.mediaSources - Array of source for image or video
+   * @param {Array<String | Object>} data.mediaSources - image url, or video { urls: Array<String>, cover: String | null }
+   * @param {Number} [data.index] - position of the clicked media, the first one by default
    */
-  handleLightGallery(data) {
-    // Get lightgallery container
-    let lightgalleryContainer = document.getElementById('lightgallery')
+  async handleLightGallery(data) {
+    const items = await Promise.all(
+      data.mediaSources.map(mediaSource =>
+        typeof mediaSource === 'string' ? this.getGalleryImageItem(mediaSource) : this.getGalleryVideoItem(mediaSource)
+      )
+    )
 
-    // If lightgalleryContainer does not exit, then create it
-    if (!lightgalleryContainer) {
-      lightgalleryContainer = document.createElement('div')
-      lightgalleryContainer.id = 'lightgallery'
-      document.getElementById('yelda_iframe_container').appendChild(lightgalleryContainer)
-    }
-
-    // Create dynamic Elements from the mediaSources for the lightgallery
-    const dynamicElements = data.mediaSources.map(mediaSource => {
-      let mediaDetails = {}
-
-      // For image the mediaSource is a simple string
-      if (typeof mediaSource === 'string') {
-        mediaDetails = this.getImageProperties(mediaSource)
-      } else if (mediaSource.urls && mediaSource.urls.length) {
-        // For video mediaSource will be object {urls: {Array<String>}, cover: {String}}
-        mediaDetails = this.getImageProperties(mediaSource)
-      }
-
-      return {
-        tweetText: '', // Empty string used to avoid undefined message showed in the twitter share window
-        pinterestText: '',
-        ...mediaDetails
-      }
-    })
-
-    // Open Light gallery
-    window.lightGallery(lightgalleryContainer, {
-      googlePlus: false, // Don't show the googlePlus share button
-      dynamic: true,
-      dynamicEl: dynamicElements,
-      index: data.index || 0 // Opens directly the clicked image/video or the first element in gallery
-    })
-
-    // Clean the light gallery on close
-    lightgalleryContainer.addEventListener('onCloseAfter', function() {
-      lightgalleryContainer.remove()
-    })
+    // One gallery for the page: it adds its elements to the body when it opens and removes them when it closes
+    this.mediaGallery = this.mediaGallery || BiggerPicture({ target: document.body })
+    this.mediaGallery.open({ items, position: data.index || 0 })
   }
 
   /**
