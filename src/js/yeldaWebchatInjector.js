@@ -508,16 +508,22 @@ class YeldaChat {
   /**
    * Gallery item of an image, with its real size: the gallery sizes and zooms an image from its width and height
    * @param {String} url image url
-   * @return {Promise<Object>} gallery item { img, width, height }, without the size when the image cannot load
+   * @return {Object} gallery item { img, ready }, width and height are added when the image loads (not on error)
    */
   getGalleryImageItem(url) {
-    return new Promise(resolve => {
-      const image = new Image()
-      image.onload = () => resolve({ img: url, width: image.naturalWidth, height: image.naturalHeight })
-      // The gallery shows its own error for an image that cannot load
-      image.onerror = () => resolve({ img: url })
-      image.src = url
+    // The gallery puts the url in srcset, where a space ends it: encode it once (an existing %20 is kept)
+    const item = { img: new URL(url, window.location.href).href }
+    const image = new Image()
+    // The gallery shows its own error for an image that cannot load
+    item.ready = new Promise(resolve => {
+      image.onload = () => {
+        Object.assign(item, { width: image.naturalWidth, height: image.naturalHeight })
+        resolve()
+      }
+      image.onerror = resolve
     })
+    image.src = item.img
+    return item
   }
 
   /**
@@ -644,15 +650,25 @@ class YeldaChat {
    * @param {Number} [data.index] - position of the clicked media, the first one by default
    */
   async handleLightGallery(data) {
-    const items = await Promise.all(
-      data.mediaSources.map(mediaSource =>
-        typeof mediaSource === 'string' ? this.getGalleryImageItem(mediaSource) : this.getGalleryVideoItem(mediaSource)
-      )
+    const items = data.mediaSources.map(mediaSource =>
+      typeof mediaSource === 'string' ? this.getGalleryImageItem(mediaSource) : this.getGalleryVideoItem(mediaSource)
     )
+    const position = data.index || 0
+    const chatGeneration = this.chatGeneration
+    // Wait for the clicked media only, the other images get their size when they load
+    await items[position].ready
+    // The chat was unloaded while waiting
+    if (chatGeneration !== this.chatGeneration) {
+      return
+    }
 
-    // One gallery for the page: it adds its elements to the body when it opens and removes them when it closes
-    this.mediaGallery = this.mediaGallery || BiggerPicture({ target: document.body })
-    this.mediaGallery.open({ items, position: data.index || 0 })
+    // A new gallery each time: it is inserted before the chat, so one created before a resetChat would open behind it
+    if (this.mediaGallery) {
+      this.mediaGallery.$destroy()
+    }
+    this.mediaGallery = BiggerPicture({ target: document.body })
+    // The focus is in the chat iframe: move it to the gallery so that Escape closes it
+    this.mediaGallery.open({ items, position, onOpen: element => element.querySelector('.bp-x').focus() })
   }
 
   /**
@@ -1245,6 +1261,8 @@ class YeldaChat {
    */
   unLoadChat() {
     this.toggleFrameListener(true)
+    // A gallery still waiting for its image must not open after the chat is gone
+    this.chatGeneration = (this.chatGeneration || 0) + 1
 
     if (this.assistantImage) {
       // If bubbleContainer exists instead of removing the assistantImage dom, replace with the original dom of bubbleContainer
