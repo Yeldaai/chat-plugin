@@ -1,5 +1,7 @@
 import '../css/yeldaWebchatInjector.css'
 import MobileDetect from 'mobile-detect'
+// Before bigger-picture, which needs it when it loads
+import './globalThis'
 import BiggerPicture from 'bigger-picture'
 import 'bigger-picture/css'
 
@@ -654,11 +656,11 @@ class YeldaChat {
       typeof mediaSource === 'string' ? this.getGalleryImageItem(mediaSource) : this.getGalleryVideoItem(mediaSource)
     )
     const position = data.index || 0
-    const chatGeneration = this.chatGeneration
+    // A later opening, or unloading the chat, replaces this request
+    const galleryRequest = (this.galleryRequest = (this.galleryRequest || 0) + 1)
     // Wait for the clicked media only, the other images get their size when they load
     await items[position].ready
-    // The chat was unloaded while waiting
-    if (chatGeneration !== this.chatGeneration) {
+    if (galleryRequest !== this.galleryRequest) {
       return
     }
 
@@ -1262,7 +1264,7 @@ class YeldaChat {
   unLoadChat() {
     this.toggleFrameListener(true)
     // A gallery still waiting for its image must not open after the chat is gone
-    this.chatGeneration = (this.chatGeneration || 0) + 1
+    this.galleryRequest = (this.galleryRequest || 0) + 1
 
     if (this.assistantImage) {
       // If bubbleContainer exists instead of removing the assistantImage dom, replace with the original dom of bubbleContainer
