@@ -1020,4 +1020,12 @@ describe('YeldaChat', () => {
       })
     })
   })
+
+  describe('yeldaChat.handleLightGallery', () => {
+    it('should not open the gallery when the browser has no ResizeObserver', async () => {
+      expect(window.ResizeObserver).to.be.undefined
+      await yeldaChat.handleLightGallery({ mediaSources: [{ urls: ['https://yelda.ai/video.mp4'], cover: null }], index: 0 })
+      expect(document.querySelector('.bp-wrap')).to.be.null
+    })
+  })
 })

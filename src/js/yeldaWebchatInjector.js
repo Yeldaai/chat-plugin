@@ -652,6 +652,11 @@ class YeldaChat {
    * @param {Number} [data.index] - position of the clicked media, the first one by default
    */
   async handleLightGallery(data) {
+    // bigger-picture needs it (missing before iOS 13.4 / Chrome 64): without it the gallery opens and cannot be closed
+    if (!window.ResizeObserver) {
+      return
+    }
+
     const items = data.mediaSources.map(mediaSource =>
       typeof mediaSource === 'string' ? this.getGalleryImageItem(mediaSource) : this.getGalleryVideoItem(mediaSource)
     )
@@ -939,7 +944,9 @@ class YeldaChat {
   isStyleSheetLoaded() {
     const sheets = document.styleSheets
     let isFound = false
-    const cssSelector = '.yelda_assistant_img' // Used to check style sheet loaded or not
+    // Used to check style sheet loaded or not: a rule of the gallery, so that a site with an older copy of our CSS also
+    // gets the latest one
+    const cssSelector = '.bp-wrap'
 
     if (typeof sheets !== 'undefined' && sheets.length) {
       sheetsLoop: for (let i = 0; i < sheets.length; i++) {
