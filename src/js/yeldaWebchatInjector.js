@@ -646,6 +646,26 @@ class YeldaChat {
   }
 
   /**
+   * Adds a button to the gallery controls that toggles the browser fullscreen, not where it is unsupported (iPhone)
+   * @param {HTMLElement} element gallery element
+   */
+  addGalleryFullscreenButton(element) {
+    if (!document.fullscreenEnabled) {
+      return
+    }
+
+    const button = document.createElement('button')
+    const label = this.getAccessibilityLabel('GALLERY_FULLSCREEN')
+    button.className = 'yelda_gallery_fullscreen'
+    button.setAttribute('title', label)
+    button.setAttribute('aria-label', label)
+    button.addEventListener('click', () =>
+      document.fullscreenElement ? document.exitFullscreen() : element.requestFullscreen()
+    )
+    element.querySelector('.bp-controls').appendChild(button)
+  }
+
+  /**
    * Opens the media gallery on the media sources received from the webchat
    * @param {Object} data - iframe data sent from webchat window
    * @param {Array<String | Object>} data.mediaSources - image url, or video { urls: Array<String>, cover: String | null }
@@ -675,7 +695,19 @@ class YeldaChat {
     }
     this.mediaGallery = BiggerPicture({ target: document.body })
     // The focus is in the chat iframe: move it to the gallery so that Escape closes it
-    this.mediaGallery.open({ items, position, onOpen: element => element.querySelector('.bp-x').focus() })
+    this.mediaGallery.open({
+      items,
+      position,
+      onOpen: element => {
+        this.addGalleryFullscreenButton(element)
+        element.querySelector('.bp-x').focus()
+      },
+      onClose: () => {
+        if (document.fullscreenElement) {
+          document.exitFullscreen()
+        }
+      }
+    })
   }
 
   /**
@@ -928,51 +960,13 @@ class YeldaChat {
   }
 
   /**
-   * Check whether the css href is yeldaWebchatInjector.css or yeldaWebchatInjector.min.css
-   * @param {String} cssHref
-   * @returns {Boolean}
-   */
-  isYeldaCssInjector(cssHref) {
-    const injectorCSSRegex = new RegExp('\\yeldaWebchatInjector(.min)?.css')
-    return injectorCSSRegex.test(cssHref)
-  }
-
-  /**
-   * Check whether the style sheet is already loaded
+   * Check whether the latest version of our style sheet is loaded
    * @returns {Boolean}
    */
   isStyleSheetLoaded() {
-    const sheets = document.styleSheets
-    let isFound = false
-    // Used to check style sheet loaded or not: a rule of the gallery, so that a site with an older copy of our CSS also
-    // gets the latest one
-    const cssSelector = '.bp-wrap'
-
-    if (typeof sheets !== 'undefined' && sheets.length) {
-      sheetsLoop: for (let i = 0; i < sheets.length; i++) {
-        const sheet = document.styleSheets[i]
-
-        try {
-          const rules = sheet.cssRules
-          if (typeof rules !== 'undefined') {
-            for (let j = 0; j < rules.length; j++) {
-              if (typeof rules[j].selectorText !== 'undefined' && rules[j].selectorText === cssSelector) {
-                isFound = true
-                break sheetsLoop
-              }
-            }
-          }
-        } catch (e) {
-          if(this.isYeldaCssInjector(sheet.href)) {
-            isFound = true
-            break sheetsLoop
-          }
-          continue
-        }
-      }
-    }
-
-    return isFound
+    // Read from the computed style, which works for a style sheet on another domain too
+    const cssVersion = window.getComputedStyle(document.documentElement).getPropertyValue(config.CSS_VERSION_PROPERTY)
+    return cssVersion.trim() === config.CSS_VERSION
   }
 
   /**
