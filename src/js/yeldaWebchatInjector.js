@@ -557,11 +557,27 @@ class YeldaChat {
   }
 
   /**
+   * Check that a message comes from the chat iframe, at the origin the iframe was loaded from
+   * @param {MessageEvent} event
+   * @return {Boolean}
+   */
+  isFromChatFrame(event) {
+    return Boolean(this.webChatIframe) &&
+      event.source === this.webChatIframe.contentWindow &&
+      event.origin === new URL(this.webChatIframe.src).origin
+  }
+
+  /**
    * Handles communication between parent window and iframe, mainly for open and closing the chat
    * handles also the chat bubble style
    * @param {event} event
    */
   messageListener(event) {
+    // Other frames of the page must not open the chat or run the page's functions
+    if (!this.isFromChatFrame(event)) {
+      return
+    }
+
     // event.message is only there to support IE11.
     const eventData = event.data || event.message
     if (!eventData) {
