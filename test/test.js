@@ -1020,4 +1020,25 @@ describe('YeldaChat', () => {
       })
     })
   })
+
+  describe('yeldaChat.isStyleSheetLoaded', () => {
+    it('should be false without the CSS version of our latest style sheet, as with an older copy of it', () => {
+      expect(yeldaChat.isStyleSheetLoaded()).to.be.false
+    })
+
+    // jsdom does not compute CSS variables from style sheets: the variable is set on the root element instead
+    it('should be true with the CSS version of our latest style sheet', () => {
+      document.documentElement.style.setProperty('--yelda-webchat-css-version', '2')
+      expect(yeldaChat.isStyleSheetLoaded()).to.be.true
+      document.documentElement.style.removeProperty('--yelda-webchat-css-version')
+    })
+  })
+
+  describe('yeldaChat.handleLightGallery', () => {
+    it('should not open the gallery when the browser has no ResizeObserver', async () => {
+      expect(window.ResizeObserver).to.be.undefined
+      await yeldaChat.handleLightGallery({ mediaSources: [{ urls: ['https://yelda.ai/video.mp4'], cover: null }], index: 0 })
+      expect(document.querySelector('.bp-wrap')).to.be.null
+    })
+  })
 })

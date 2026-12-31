@@ -17,6 +17,18 @@ let rules = [
     loader: 'babel-loader',
     include: [resolve('src'), resolve('test')]
   },
+  // bigger-picture ships ES2021 syntax (?., ||=), a syntax error before Chrome 85 / Safari 14 that would stop the
+  // whole plugin: transpile it, with explicit targets as the rule above and .babelrc do not cover node_modules
+  {
+    test: /bigger-picture[\\/]dist[\\/].*\.m?js$/,
+    loader: 'babel-loader',
+    options: {
+      babelrc: false,
+      configFile: false,
+      targets: 'chrome 70, safari 12',
+      presets: [['@babel/preset-env', { modules: false }]]
+    }
+  },
   {
     test: /\.(png|jpe?g|gif|svg)(\?.*)?$/,
     type: 'asset',

@@ -1,10 +1,9 @@
 import '../css/yeldaWebchatInjector.css'
 import MobileDetect from 'mobile-detect'
-import 'lightgallery.js'
-import 'lg-fullscreen.js'
-import 'lg-zoom.js'
-import 'lg-video.js'
-import 'lg-share.js'
+// Before bigger-picture, which needs it when it loads
+import './globalThis'
+import BiggerPicture from 'bigger-picture'
+import 'bigger-picture/css'
 
 import config from '../config'
 
@@ -509,50 +508,37 @@ class YeldaChat {
   }
 
   /**
-   * Format object with social media shareUrl
-   * @param {String} shareUrl url to share
-   * @return {Object} shareUrl properties { facebookShareUrl, twitterShareUrl, pinterestShareUrl }
+   * Gallery item of an image, with its real size: the gallery sizes and zooms an image from its width and height
+   * @param {String} url image url
+   * @return {Object} gallery item { img, ready }, width and height are added when the image loads (not on error)
    */
-  getSharedUrlProperties(shareURL) {
-    return {
-      facebookShareUrl: shareURL,
-      twitterShareUrl: shareURL,
-      pinterestShareUrl: shareURL
-    }
+  getGalleryImageItem(url) {
+    // The gallery puts the url in srcset, where a space ends it: encode it once (an existing %20 is kept)
+    const item = { img: new URL(url, window.location.href).href }
+    const image = new Image()
+    // The gallery shows its own error for an image that cannot load
+    item.ready = new Promise(resolve => {
+      image.onload = () => {
+        Object.assign(item, { width: image.naturalWidth, height: image.naturalHeight })
+        resolve()
+      }
+      image.onerror = resolve
+    })
+    image.src = item.img
+    return item
   }
 
   /**
-   * Get Image related properties for lightGallery
-   * @param {String} mediaSource image url
-   * @return {Object} object of image needed properties {src, href, facebookShareUrl, twitterShareUrl, pinterestShareUrl }
+   * Gallery item of a video
+   * @param {Object} video
+   * @param {Array<String>} video.urls video urls, one source each
+   * @param {String | null} video.cover image shown before the video plays, optional
+   * @return {Object} gallery item { sources, thumb, attr }
    */
-  getImageProperties(mediaSource) {
+  getGalleryVideoItem(video) {
     return {
-      src: mediaSource,
-      href: mediaSource,
-      ...this.getSharedUrlProperties(mediaSource) // { facebookShareUrl, twitterShareUrl, pinterestShareUrl }
-    }
-  }
-
-  /**
-   * Get Video related properties for lightGallery
-   * @param {Object} mediaSource video properties
-   * @param {Array<String>} mediaSource.urls videos urls
-   * @param {String | null} mediaSource.cover image cover, optional
-   * @return {Object} object of video needed properties {html, href, facebookShareUrl, twitterShareUrl, pinterestShareUrl }
-   */
-  getVideoProperties(mediaSource) {
-    const videoSources = mediaSource.urls.reduce((acc, url) => {
-      return `${acc}<source src="${url}"></source>`
-    }, '')
-
-    return {
-      html: `<video class="lg-video-object lg-html5" controls="true" preload="none">${videoSources}</video>`,
-      href: mediaSource.urls[0],
-      ...(mediaSource.cover && {
-        poster: mediaSource.cover // optional video cover preview
-      }),
-      ...this.getSharedUrlProperties(mediaSource.urls[0]) // { facebookShareUrl, twitterShareUrl, pinterestShareUrl }
+      sources: video.urls.map(src => ({ src })),
+      ...(video.cover && { thumb: video.cover, attr: { poster: video.cover } })
     }
   }
 
@@ -660,51 +646,67 @@ class YeldaChat {
   }
 
   /**
-   * Create DynamicElements & Opens Light Gallery from the received mediaSources
-   * @param {Object} data - iframe data sent from webchat window
-   * @param {Array<String | Object>} data.mediaSources - Array of source for image or video
+   * Adds a button to the gallery controls that toggles the browser fullscreen, not where it is unsupported (iPhone)
+   * @param {HTMLElement} element gallery element
    */
-  handleLightGallery(data) {
-    // Get lightgallery container
-    let lightgalleryContainer = document.getElementById('lightgallery')
-
-    // If lightgalleryContainer does not exit, then create it
-    if (!lightgalleryContainer) {
-      lightgalleryContainer = document.createElement('div')
-      lightgalleryContainer.id = 'lightgallery'
-      document.getElementById('yelda_iframe_container').appendChild(lightgalleryContainer)
+  addGalleryFullscreenButton(element) {
+    if (!document.fullscreenEnabled) {
+      return
     }
 
-    // Create dynamic Elements from the mediaSources for the lightgallery
-    const dynamicElements = data.mediaSources.map(mediaSource => {
-      let mediaDetails = {}
+    const button = document.createElement('button')
+    const label = this.getAccessibilityLabel('GALLERY_FULLSCREEN')
+    button.className = 'yelda_gallery_fullscreen'
+    button.setAttribute('title', label)
+    button.setAttribute('aria-label', label)
+    button.addEventListener('click', () =>
+      document.fullscreenElement ? document.exitFullscreen() : element.requestFullscreen()
+    )
+    element.querySelector('.bp-controls').appendChild(button)
+  }
 
-      // For image the mediaSource is a simple string
-      if (typeof mediaSource === 'string') {
-        mediaDetails = this.getImageProperties(mediaSource)
-      } else if (mediaSource.urls && mediaSource.urls.length) {
-        // For video mediaSource will be object {urls: {Array<String>}, cover: {String}}
-        mediaDetails = this.getImageProperties(mediaSource)
+  /**
+   * Opens the media gallery on the media sources received from the webchat
+   * @param {Object} data - iframe data sent from webchat window
+   * @param {Array<String | Object>} data.mediaSources - image url, or video { urls: Array<String>, cover: String | null }
+   * @param {Number} [data.index] - position of the clicked media, the first one by default
+   */
+  async handleLightGallery(data) {
+    // bigger-picture needs it (missing before iOS 13.4 / Chrome 64): without it the gallery opens and cannot be closed
+    if (!window.ResizeObserver) {
+      return
+    }
+
+    const items = data.mediaSources.map(mediaSource =>
+      typeof mediaSource === 'string' ? this.getGalleryImageItem(mediaSource) : this.getGalleryVideoItem(mediaSource)
+    )
+    const position = data.index || 0
+    // A later opening, or unloading the chat, replaces this request
+    const galleryRequest = (this.galleryRequest = (this.galleryRequest || 0) + 1)
+    // Wait for the clicked media only, the other images get their size when they load
+    await items[position].ready
+    if (galleryRequest !== this.galleryRequest) {
+      return
+    }
+
+    // A new gallery each time: it is inserted before the chat, so one created before a resetChat would open behind it
+    if (this.mediaGallery) {
+      this.mediaGallery.$destroy()
+    }
+    this.mediaGallery = BiggerPicture({ target: document.body })
+    // The focus is in the chat iframe: move it to the gallery so that Escape closes it
+    this.mediaGallery.open({
+      items,
+      position,
+      onOpen: element => {
+        this.addGalleryFullscreenButton(element)
+        element.querySelector('.bp-x').focus()
+      },
+      onClose: () => {
+        if (document.fullscreenElement) {
+          document.exitFullscreen()
+        }
       }
-
-      return {
-        tweetText: '', // Empty string used to avoid undefined message showed in the twitter share window
-        pinterestText: '',
-        ...mediaDetails
-      }
-    })
-
-    // Open Light gallery
-    window.lightGallery(lightgalleryContainer, {
-      googlePlus: false, // Don't show the googlePlus share button
-      dynamic: true,
-      dynamicEl: dynamicElements,
-      index: data.index || 0 // Opens directly the clicked image/video or the first element in gallery
-    })
-
-    // Clean the light gallery on close
-    lightgalleryContainer.addEventListener('onCloseAfter', function() {
-      lightgalleryContainer.remove()
     })
   }
 
@@ -958,49 +960,13 @@ class YeldaChat {
   }
 
   /**
-   * Check whether the css href is yeldaWebchatInjector.css or yeldaWebchatInjector.min.css
-   * @param {String} cssHref
-   * @returns {Boolean}
-   */
-  isYeldaCssInjector(cssHref) {
-    const injectorCSSRegex = new RegExp('\\yeldaWebchatInjector(.min)?.css')
-    return injectorCSSRegex.test(cssHref)
-  }
-
-  /**
-   * Check whether the style sheet is already loaded
+   * Check whether the latest version of our style sheet is loaded
    * @returns {Boolean}
    */
   isStyleSheetLoaded() {
-    const sheets = document.styleSheets
-    let isFound = false
-    const cssSelector = '.yelda_assistant_img' // Used to check style sheet loaded or not
-
-    if (typeof sheets !== 'undefined' && sheets.length) {
-      sheetsLoop: for (let i = 0; i < sheets.length; i++) {
-        const sheet = document.styleSheets[i]
-
-        try {
-          const rules = sheet.cssRules
-          if (typeof rules !== 'undefined') {
-            for (let j = 0; j < rules.length; j++) {
-              if (typeof rules[j].selectorText !== 'undefined' && rules[j].selectorText === cssSelector) {
-                isFound = true
-                break sheetsLoop
-              }
-            }
-          }
-        } catch (e) {
-          if(this.isYeldaCssInjector(sheet.href)) {
-            isFound = true
-            break sheetsLoop
-          }
-          continue
-        }
-      }
-    }
-
-    return isFound
+    // Read from the computed style, which works for a style sheet on another domain too
+    const cssVersion = window.getComputedStyle(document.documentElement).getPropertyValue(config.CSS_VERSION_PROPERTY)
+    return cssVersion.trim() === config.CSS_VERSION
   }
 
   /**
@@ -1298,6 +1264,8 @@ class YeldaChat {
    */
   unLoadChat() {
     this.toggleFrameListener(true)
+    // A gallery still waiting for its image must not open after the chat is gone
+    this.galleryRequest = (this.galleryRequest || 0) + 1
 
     if (this.assistantImage) {
       // If bubbleContainer exists instead of removing the assistantImage dom, replace with the original dom of bubbleContainer
